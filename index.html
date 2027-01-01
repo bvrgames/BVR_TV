@@ -76,6 +76,37 @@
   .fsinfo b { font-size:20px; display:block; }
   .fsinfo span { font-size:14px; color:#c7c7cc; display:block; margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   html body:not(.fs) .fsinfo { display:none; }
+  /* Что идёт сейчас — полупрозрачная белая надпись сбоку, прямо на видео */
+  .onair { position:absolute; right:14px; bottom:13%; max-width:45%; z-index:2; pointer-events:none; text-align:right;
+           font-size:12px; font-weight:600; line-height:1.25; color:rgba(255,255,255,.55); text-shadow:0 1px 3px rgba(0,0,0,.55);
+           display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; transition:opacity .3s; }
+  .onair:empty { display:none; }
+  .wheel.show ~ .onair { opacity:0; }
+  html.wide .onair { font-size:15px; }
+  html body.fs .onair { font-size:clamp(14px, 2.4vmin, 24px); right:calc(18px + env(safe-area-inset-right)); }
+  @media (orientation:portrait) { html body.fs .onair { bottom:calc(50% - 24vw); } }
+  /* Программа канала: вчера / сегодня / завтра */
+  .epgbar { cursor:pointer; position:relative; margin-top:0; padding-top:8px; padding-right:44px; }
+  .epgbar::after { content:"›"; position:absolute; right:20px; top:50%; transform:translateY(-60%); font-size:22px; color:#636366; }
+  .guide { position:fixed; left:0; right:0; bottom:0; top:50%; z-index:20; background:#000;
+           display:flex; flex-direction:column; }
+  .guide[hidden] { display:none; }
+  html.wide .guide { border-left:.5px solid var(--sep); }
+  html body.fs .guide { display:none; }
+  .guide .gt { display:flex; align-items:center; gap:12px; padding:12px 16px 8px; }
+  .guide .gt b { flex:1; min-width:0; font-size:20px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .guide .gx { border:0; border-radius:16px; background:#2c2c2e; color:var(--text); padding:7px 14px; font:500 15px/1.2 -apple-system, system-ui, sans-serif; cursor:pointer; }
+  .guide .gd { display:flex; margin:0 16px 8px; background:#1c1c1e; border-radius:9px; padding:2px; gap:2px; }
+  .guide .gd button { flex:1; border:0; border-radius:7px; padding:8px 0; background:none; color:var(--text); font:400 14px/1.2 -apple-system, system-ui, sans-serif; cursor:pointer; }
+  .guide .gd button.on { background:#3a3a3c; font-weight:600; }
+  .guide .gl { flex:1; overflow-y:auto; -webkit-overflow-scrolling:touch; padding:0 16px calc(20px + env(safe-area-inset-bottom)); }
+  .guide .g { display:flex; gap:14px; padding:10px 0; border-bottom:.5px solid var(--sep); font-size:16px; }
+  .guide .g i { flex:none; width:46px; font-style:normal; color:var(--muted); font-variant-numeric:tabular-nums; }
+  .guide .g.past { opacity:.45; }
+  .guide .g.cur { font-weight:600; } .guide .g.cur i { color:var(--accent); }
+  .guide .g .ebar { height:3px; border-radius:2px; background:rgba(255,255,255,.15); margin-top:7px; overflow:hidden; }
+  .guide .g .ebar b { display:block; height:100%; background:var(--accent); }
+  .guide .ge { padding:24px 0; color:var(--muted); font-size:15px; line-height:1.4; }
   /* Подсказка «на экран Домой» */
   .note { margin:14px 16px 0; padding:12px 14px; border-radius:14px; background:var(--row); font-size:14px; line-height:1.4; color:#d1d1d6; }
   .note[hidden] { display:none; }
@@ -200,11 +231,17 @@
   <div class="screen">
     <video id="v" controls playsinline autoplay referrerpolicy="no-referrer" controlslist="nofullscreen noremoteplayback" disablepictureinpicture poster="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"></video>
     <div class="wheel" id="wheel"></div>
+    <div class="onair" id="onAir"></div>
     <div class="fsinfo" id="fsInfo"><b id="fsName"></b><span id="fsProg"></span></div>
     <button class="fsbtn" id="fsBtn" aria-label="Во весь экран"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path class="on" d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/><path class="off" d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg></button>
   </div>
   <div class="now" id="nowBox"><span class="live">LIVE</span><span id="now">Выбери канал</span></div>
   <div class="epgbar" id="epgBar" hidden><div class="e1" id="eNow"></div><div class="ebar"><i id="eProg"></i></div><div class="e2" id="eNext"></div></div>
+</div>
+<div class="guide" id="guide" hidden>
+  <div class="gt"><b id="gName"></b><button class="gx" id="gClose">Закрыть</button></div>
+  <div class="gd" id="gDays"><button data-d="-1">Вчера</button><button data-d="0">Сегодня</button><button data-d="1">Завтра</button></div>
+  <div class="gl" id="gList"></div>
 </div>
 <div class="side">
 <nav class="tabs" id="tabs"></nav>
@@ -228,7 +265,7 @@
     <button class="main" id="tvApk">Получить APK</button>
   </div>
 </details>
-<footer>версия 37</footer>
+<footer>версия 39</footer>
 <button class="devbtn" id="devBtn" hidden>Разработчик</button>
 <div class="dev" id="dev" hidden>
   <div class="top"><h1>Статистика</h1><button class="x" id="devClose">Закрыть</button></div>
@@ -245,7 +282,7 @@
   upd(); addEventListener('resize', upd); addEventListener('orientationchange', () => setTimeout(upd, 300));
 })();
 // Telegram держит старую версию в кэше. Сверяем номер версии с сайтом и, если вышла новая, перезагружаемся один раз.
-const APP_VERSION = "38";
+const APP_VERSION = "39";
 (() => {
   fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '').then(v => {
     v = (v || '').trim();
@@ -497,6 +534,43 @@ const CHANNELS = [
   ]},
 ];
 
+// Сдвиг эфира по источникам, в часах относительно московской программы: 0 — идёт по Москве, 4 — эфир на 4 часа впереди.
+// Проверено по картинке. Источника здесь нет — его сетка неизвестна, и программу для него не показываем:
+// лучше без подписи, чем с чужой. Этот же список читает приложение на ТВ (Channels.java).
+const EPG_SHIFT = {
+  // --- официальные потоки и проверенные, идут по Москве ---
+  "stream.smotrim.ru/hls2/russia_hd/": 0, "live.smotrim.ru/vgtrk/0/russia1-hd/": 0,
+  "cdn-dvr.ntv.ru/ntv0_hd/": 0, "cdn.ntv.ru/ntv0/": 0, "cdn.ntv.ru/ntv-msk_hd/": 0,
+  "livestream/c37cd74192c6bc3d6cd6077c0c4fd686": 0,
+  "livestream/546602986e6a424d74d594876ddb3f04": 0,
+  "televizor-24-tochka.ru/live/8.m3u8": 0,
+  "televizor-24-tochka.ru/live/14.m3u8": 0,
+  "televizor-24-tochka.ru/live/18.m3u8": 0,
+  "televizor-24-tochka.ru/live/19.m3u8": 0,
+  "tvzvezda.bonus-tv.ru/": 0, "tvchannelstream1.tvzvezda.ru/": 0,
+  "tvc-hls.cdnvideo.ru/": 0,
+  "televizor-24-tochka.ru/live/6.m3u8": 0, "stream.mcquack.net/169/": 0,
+  "streaming.thestream.cyou/live/44.m3u8": 0,
+  "teletarget.ru/vintera/sovietmovie/": 0,
+  "cdn.ntv.ru/th_hit/": 0, "cdn.ntv.ru/th_serial/": 0,
+  "livestream/c801a7087e29a097192d74c270fbc6c1": 0,
+  "flussonic.mkpnet.ru/tv-3b21847ece4b1c19/": 0, "livestream/5c9327074e25ca86f3111d4085cbbb65": 0, "cdn-01.bonus-tv.ru/u/": 0,
+  "livestream/310744c10a5809da38aa445c952976da": 0,
+  "livestream/392b4686b770bae2da6bf5ac4574add5": 0,
+  "hls-shansontv.cdnvideo.ru/": 0,
+  "stream.smotrim.ru/hls2/karusel/": 0,
+  // --- эфир впереди Москвы ---
+  "televizor-24-tochka.ru/live/748.m3u8": 4,
+  "televizor-24-tochka.ru/live/232.m3u8": 4, "interskytech.com/live/232.m3u8": 4,
+};
+const shiftCache = {};
+function shiftOf(u) {
+  if (u in shiftCache) return shiftCache[u];
+  let s = u; try { s = decodeURIComponent(u); } catch (e) {}
+  const k = Object.keys(EPG_SHIFT).find(k => s.includes(k));
+  return shiftCache[u] = k === undefined ? null : EPG_SHIFT[k];
+}
+
 // Cloudflare не пускает наш прокси на серверы с голым IP вместо имени, поэтому здесь такие источники
 // никогда не заработают — прячем их, чтобы плеер не прыгал по мёртвым. В APK они идут напрямую и работают.
 const IP_VIA_PROXY = /^https:\/\/rustv\.bvrhockey\.workers\.dev\/\?u=https?%3A%2F%2F\d{1,3}(\.\d{1,3}){3}(%3A\d+)?%2F/;
@@ -736,7 +810,7 @@ function startChannel(ci) {
 
 // Состояние источников: '' — не проверен, 'ok' — работает, 'bad' — не отвечает
 const srcState = {};
-let curSrc = 0, pickSrc = -1;
+let curSrc = 0, pickSrc = -1, onAirOk = false;  // onAirOk — источник реально показывает
 // chosen — источник, выбранный в колесе вручную: его включаем, даже если проверка считает его мёртвым
 let failNow = null, chosen = -1;
 function mark(ci, si, cls) {
@@ -834,6 +908,7 @@ async function play(ci, si, autoNext, tried = 0, retried = false) {
     round++;
     if (round === 2) sendEv({ kind: 'fail', ch: ch.name });  // ни один источник не пошёл — пишем в статистику
     const pause = Math.min(3000 * (round - 1), 20000), my = ++attempt;
+    onAirOk = false; renderEpg();
     stop();
     setStatus('<b>' + ch.name + '</b> · все источники пока молчат, новая попытка через ' + pause / 1000 + ' с (круг ' + round + ')');
     document.getElementById('sub' + ci).textContent = 'Ищу рабочий источник…';
@@ -848,9 +923,9 @@ async function play(ci, si, autoNext, tried = 0, retried = false) {
     document.querySelectorAll('.ch').forEach(e => e.classList.remove('active'));
     document.getElementById('ch' + ci).classList.add('active');
     current = ci;
-    if (typeof renderEpg === 'function') try { renderEpg(); } catch (e) {}
   }
-  curSrc = si;
+  curSrc = si; onAirOk = false;
+  renderEpg();  // у каждого источника своё время эфира — программу берём под него
   renderWheel();
   setStatus('<b>' + ch.name + '</b> · подключаюсь к источнику ' + (si + 1) + ' из ' + ch.sources.length + '…');
   document.getElementById('sub' + ci).textContent = 'Подключаюсь, источник ' + (si + 1);
@@ -872,6 +947,7 @@ async function play(ci, si, autoNext, tried = 0, retried = false) {
     mark(ci, si, 'ok'); score(url, true); round = 1;
     store.set('src' + ci, si); store.set('last', ch.name);
     watchStart(ch.name);
+    onAirOk = true; renderEpg();
     setStatus('<b>' + ch.name + '</b> · идёт, источник ' + (si + 1) + (video.muted ? ' · включи звук' : ''), true);
     document.getElementById('sub' + ci).textContent = 'Идёт · источник ' + (si + 1);
     // Канал пошёл — через 5 с тихо проверяем источники соседних каналов (куда переключат свайпом или стрелками)
@@ -1063,43 +1139,103 @@ if (window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData
 })();
 
 // ---------- Телепрограмма: что идёт сейчас (под плеером и в списке) ----------
-let EPG = {};
+var EPG = {}, EPG3 = null, epg3At = 0;  // EPG — ближайшие часы, EPG3 — вчера/сегодня/завтра (грузим, только когда открыли программу)
 const hm = (t) => new Date(t * 1000).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
 const nowSec = () => Date.now() / 1000;
-function progOf(name) {
-  const list = EPG[name]; if (!list) return null;
+// Какой источник канала играет (или включится): у него и спрашиваем сдвиг эфира
+function srcOf(ci) {
+  if (ci === current) return curSrc;
+  const s = parseInt(store.get('src' + ci), 10);
+  return s >= 0 && s < CHANNELS[ci].sources.length ? s : 0;
+}
+// Программа канала по времени его источника; null — расписание этого источника неизвестно
+function listOf(ci, all) {
+  const list = (all || EPG)[CHANNELS[ci].name], sh = shiftOf(CHANNELS[ci].sources[srcOf(ci)]);
+  if (!list || sh === null) return null;
+  return sh ? list.map(p => [p[0] - sh * 3600, p[1] - sh * 3600, p[2]]) : list;
+}
+function progOf(ci) {
+  const list = listOf(ci); if (!list) return null;
   const t = nowSec();
   const i = list.findIndex(p => p[0] <= t && t < p[1]);
   return i < 0 ? null : { cur: list[i], next: list[i + 1] };
 }
-const esc = (x) => String(x).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function esc(x) { return String(x).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+// «Название.» → Название: в программах встречаются лишние кавычки и точка
+const clean = (t) => { const m = /^«([^«»]*?)\.?»$/.exec(t); return m ? m[1] : t; };
 function renderEpg() {
   CHANNELS.forEach((ch, ci) => {
-    const p = progOf(ch.name), el = document.getElementById('prog' + ci);
-    if (el) el.textContent = p ? p.cur[2] : '';
+    const p = progOf(ci), el = document.getElementById('prog' + ci);
+    if (el) el.textContent = p ? clean(p.cur[2]) : '';
   });
   const bar = document.getElementById('epgBar');
-  const p = current >= 0 ? progOf(CHANNELS[current].name) : null;
-  if (!p) { bar.hidden = true; return; }
-  bar.hidden = false;
-  document.getElementById('eNow').innerHTML = '<span>' + hm(p.cur[0]) + '</span>' + esc(p.cur[2]);
-  document.getElementById('eProg').style.width = Math.min(100, (nowSec() - p.cur[0]) * 100 / Math.max(1, p.cur[1] - p.cur[0])) + '%';
-  document.getElementById('eNext').textContent = p.next ? 'Далее ' + hm(p.next[0]) + '  ' + p.next[2] : '';
+  const p = current >= 0 ? progOf(current) : null;
+  document.getElementById('onAir').textContent = p && onAirOk ? clean(p.cur[2]) : '';
+  bar.hidden = !p;
+  if (p) {
+    document.getElementById('eNow').innerHTML = '<span>' + hm(p.cur[0]) + '</span>' + esc(clean(p.cur[2]));
+    document.getElementById('eProg').style.width = Math.min(100, (nowSec() - p.cur[0]) * 100 / Math.max(1, p.cur[1] - p.cur[0])) + '%';
+    document.getElementById('eNext').textContent = p.next ? 'Далее ' + hm(p.next[0]) + '  ' + clean(p.next[2]) : '';
+  }
+  if (!guideEl.hidden) renderGuide();
 }
-function loadEpg() {
-  fetch('https://raw.githubusercontent.com/bvrgames/BVR_TV/epg/epg.json?t=' + Math.floor(Date.now() / 600000))
-    .then(r => r.ok ? r.json() : null).then(j => { if (j && j.ch) { EPG = j.ch; renderEpg(); } }).catch(() => {});
-}
-loadEpg();
+const EPG_BASE = 'https://raw.githubusercontent.com/bvrgames/BVR_TV/epg/';
+const getEpg = (f) => fetch(EPG_BASE + f + '?t=' + Math.floor(Date.now() / 600000)).then(r => r.ok ? r.json() : null).then(j => j && j.ch);
+function loadEpg() { getEpg('epg.json').then(c => { if (c) { EPG = c; renderEpg(); } }).catch(() => {}); }
+setTimeout(loadEpg, 0);
 setInterval(loadEpg, 60 * 60 * 1000);
 setInterval(renderEpg, 30 * 1000);
+
+// Программа канала на вчера / сегодня / завтра — поверх списка каналов, видео продолжает идти
+var guideEl = document.getElementById('guide'), gDay = 0, gFor = '';
+// На телефоне программа встаёт под плеером, на широком экране — на место списка каналов
+function placeGuide() {
+  const wide = document.documentElement.classList.contains('wide');
+  const r = (wide ? document.querySelector('.side') : document.getElementById('player')).getBoundingClientRect();
+  guideEl.style.top = Math.max(0, wide ? r.top : r.bottom) + 'px';
+  guideEl.style.left = wide ? r.left + 'px' : 0;
+}
+addEventListener('resize', () => guideEl.hidden || placeGuide());
+function renderGuide(scroll) {
+  if (current < 0) return;
+  placeGuide();
+  const box = document.getElementById('gList'), key = current + ':' + curSrc + ':' + gDay;
+  if (gFor !== key) scroll = true;
+  gFor = key;
+  document.getElementById('gName').textContent = CHANNELS[current].name;
+  document.querySelectorAll('#gDays button').forEach(b => b.classList.toggle('on', +b.dataset.d === gDay));
+  const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + gDay);
+  const from = d / 1000; d.setDate(d.getDate() + 1);
+  const to = d / 1000, t = nowSec();
+  const list = (listOf(current, EPG3 || EPG) || []).filter(p => gDay === 0 ? p[1] > from && p[0] < to : p[0] >= from && p[0] < to);
+  const top = box.scrollTop;
+  box.innerHTML = list.map(p => {
+    const cur = p[0] <= t && t < p[1];
+    return '<div class="g' + (cur ? ' cur' : p[1] <= t ? ' past' : '') + '"><i>' + hm(p[0]) + '</i><div style="flex:1;min-width:0">' + esc(clean(p[2])) +
+      (cur ? '<div class="ebar"><b style="width:' + (t - p[0]) * 100 / Math.max(1, p[1] - p[0]) + '%"></b></div>' : '') + '</div></div>';
+  }).join('') || '<div class="ge">' + (shiftOf(CHANNELS[current].sources[curSrc]) === null ? 'У этого источника своя сетка передач — точной программы для него нет.' : EPG3 ? 'На этот день программы нет.' : 'Загружаю…') + '</div>';
+  const c = box.querySelector('.cur');
+  box.scrollTop = !scroll ? top : c ? c.offsetTop - box.offsetTop - 60 : 0;
+}
+(() => {
+  const back = (on) => { try { const b = tgApp().BackButton; on ? (b.show(), b.onClick(close)) : (b.offClick(close), document.body.classList.contains('fs') || b.hide()); } catch (e) {} };
+  function close() { guideEl.hidden = true; document.body.style.overflow = ''; back(false); }
+  document.getElementById('gClose').onclick = close;
+  document.getElementById('epgBar').onclick = () => {
+    if (!guideEl.hidden) { close(); return; }
+    gDay = 0; gFor = ''; guideEl.hidden = false; document.body.style.overflow = 'hidden'; renderGuide(); back(true);
+    if (!EPG3 || Date.now() - epg3At > 3600e3)
+      getEpg('epg3.json').then(c => { EPG3 = c || EPG; epg3At = Date.now(); gFor = ''; renderGuide(); }).catch(() => { EPG3 = EPG3 || EPG; renderGuide(); });
+  };
+  document.querySelectorAll('#gDays button').forEach(b => b.onclick = () => { gDay = +b.dataset.d; renderGuide(); });
+})();
 
 // ---------- Во весь экран: свайпы и стрелки переключают каналы, плашка с названием ----------
 let fsTimer = null;
 function showFsInfo(ci) {
-  const p = progOf(CHANNELS[ci].name);
+  const p = progOf(ci);
   document.getElementById('fsName').textContent = CHANNELS[ci].name;
-  document.getElementById('fsProg').textContent = p ? hm(p.cur[0]) + '  ' + p.cur[2] : 'Прямой эфир';
+  document.getElementById('fsProg').textContent = p ? hm(p.cur[0]) + '  ' + clean(p.cur[2]) : 'Прямой эфир';
   const el = document.getElementById('fsInfo');
   el.classList.add('show');
   clearTimeout(fsTimer); fsTimer = setTimeout(() => el.classList.remove('show'), 3500);

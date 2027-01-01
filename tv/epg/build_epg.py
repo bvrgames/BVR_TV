@@ -1,7 +1,10 @@
 """Собирает телепрограмму для каналов приложения в маленький epg.json.
 
 Берёт открытые XMLTV-программы, находит в них наши каналы по названию
-и оставляет передачи с «2 часа назад» до «+30 часов». Запускается по расписанию в GitHub Actions.
+и пишет два файла:
+  epg.json  — ближайшие часы (−6…+36 ч), его приложение качает при запуске;
+  epg3.json — вчера, сегодня и завтра целиком, качается, только когда открыли программу канала.
+Время — московский эфир; сдвиг источников приложение считает само (EPG_SHIFT в index.html). Запускается по расписанию в GitHub Actions.
 """
 import gzip, io, json, re, sys, time, urllib.request
 import xml.etree.ElementTree as ET
@@ -14,6 +17,8 @@ SOURCES = [
     "http://programtv.ru/xmltv.xml.gz",
     "https://epg.one/epg2.xml.gz",
 ]
+
+OLD = "https://raw.githubusercontent.com/bvrgames/BVR_TV/epg/"
 
 # Другие названия того же канала в программах передач
 ALIASES = {
@@ -92,6 +97,19 @@ def parse(data, wanted_keys, lo, hi):
     return out
 
 
+def keep_past(result, now, lo):
+    """Источники иногда отдают программу только с сегодняшнего дня — прошедшее берём из нашей прошлой сборки."""
+    for name in ("epg3.json", "epg.json"):
+        try:
+            old = json.loads(fetch(OLD + name))["ch"]
+        except Exception:
+            continue
+        for ch, v in result.items():
+            first = v[0][0]
+            v[:0] = [p for p in old.get(ch, []) if p[1] <= first and p[1] > lo]
+        return
+
+
 def main():
     names = our_channels()
     wanted = {}
@@ -99,7 +117,8 @@ def main():
         for a in [n] + ALIASES.get(n, []):
             wanted.setdefault(key(a), n)
     now = int(time.time())
-    lo, hi = now - 2 * 3600, now + 30 * 3600
+    # «Вчера…завтра» по местному времени зрителя плюс запас на сдвиг эфира (до 9 часов)
+    lo, hi = now - 58 * 3600, now + 58 * 3600
     result, report = {}, []
     for url in SOURCES:
         missing = [n for n in names if n not in result]
@@ -109,13 +128,18 @@ def main():
             t0 = time.time()
             data = fetch(url)
             got = parse(data, {k: v for k, v in wanted.items() if v in missing}, lo, hi)
-            got = {k: v for k, v in got.items() if len(v) >= 2}
+            # канал берём, только если в программе есть будущее — иначе ищем в следующем источнике
+            got = {k: v for k, v in got.items() if sum(p[1] > now for p in v) >= 2}
             result.update(got)
             report.append(f"{url}: {len(data)//1024} КБ, {time.time()-t0:.0f} с, нашёл {len(got)}: {', '.join(sorted(got))}")
         except Exception as e:
             report.append(f"{url}: ошибка {type(e).__name__}: {e}")
     report.append(f"ИТОГО {len(result)} из {len(names)}. Нет программы: {', '.join(n for n in names if n not in result) or '—'}")
-    json.dump({"updated": now, "ch": result}, open("epg.json", "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
+    keep_past(result, now, lo)
+    report.append("Вчера есть у " + str(sum(v[0][0] < now - 24 * 3600 for v in result.values())) + " каналов")
+    near = {k: [p for p in v if p[1] > now - 6 * 3600 and p[0] < now + 36 * 3600] for k, v in result.items()}
+    for name, ch in (("epg.json", near), ("epg3.json", result)):
+        json.dump({"updated": now, "ch": ch}, open(name, "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
     open("report.txt", "w", encoding="utf-8").write("\n".join(report) + "\n")
     print("\n".join(report))
 

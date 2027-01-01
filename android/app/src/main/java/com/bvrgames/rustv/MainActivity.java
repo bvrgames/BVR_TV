@@ -100,6 +100,7 @@ public class MainActivity extends Activity {
     private static final String SITE = "https://rus-tv.vercel.app/";
     private static final String RAW = "https://raw.githubusercontent.com/bvrgames/BVR_TV/main/";
     private static final String EPG = "https://raw.githubusercontent.com/bvrgames/BVR_TV/epg/epg.json";
+    private static final String EPG3 = "https://raw.githubusercontent.com/bvrgames/BVR_TV/epg/epg3.json"; // вчера, сегодня, завтра
     private static final String PROXY = "https://rustv.bvrhockey.workers.dev/?u=";
     private static final String BOT = "@rus_tv_bot";
     private static final String UA = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36";
@@ -137,6 +138,9 @@ public class MainActivity extends Activity {
     // Телепрограмма: канал → [начало, конец] в секундах и названия передач
     private Map<String, long[][]> epgTimes = new HashMap<>();
     private Map<String, String[]> epgTitles = new HashMap<>();
+    private Map<String, long[][]> dayTimes;      // то же на вчера/сегодня/завтра — грузим, только когда открыли программу канала
+    private Map<String, String[]> dayTitles;
+    private long dayAt;
     private long clockFix; // поправка, если часы телевизора врут (берём время с сервера)
     private final SimpleDateFormat hhmm = new SimpleDateFormat("HH:mm", Locale.getDefault());
 
@@ -149,6 +153,7 @@ public class MainActivity extends Activity {
     private LinearLayout panel, infoBar;
     private ListView list;
     private ChannelAdapter adapter;
+    private TextView onAir;             // что идёт сейчас — полупрозрачно сбоку на видео
     private FrameLayout infoBadge;
     private TextView infoName, infoStatus, liveTag, infoNow, infoNext;
     private SourceWheel wheel;
@@ -251,6 +256,8 @@ public class MainActivity extends Activity {
         ui.removeCallbacks(epgTimer);
         ui.removeCallbacks(updateTimer);
         ui.post(epgTimer);
+        ui.removeCallbacks(onAirTimer);
+        ui.post(onAirTimer);
         ui.postDelayed(updateTimer, 20000); // обновление проверяем, когда канал уже включился
     }
 
@@ -337,6 +344,7 @@ public class MainActivity extends Activity {
         super.onPictureInPictureModeChanged(pip, cfg);
         inPip = pip;
         if (pip) { hidePanel(); hideSheet(); hideInfo(); } else pipExitAt = System.currentTimeMillis();
+        updateOnAir();
     }
 
     @Override
@@ -707,6 +715,7 @@ public class MainActivity extends Activity {
         final int my = ++attempt;
         currentSrc = si; retried = isRetry;
         played = false; firstFrame = false;
+        updateOnAir(); // другой источник — другое время эфира: старую подпись убираем сразу
         ui.removeCallbacks(stallCheck);
         adapter.notifyDataSetChanged();
         showInfo(0);
@@ -1111,6 +1120,19 @@ public class MainActivity extends Activity {
         infoBar.setVisibility(View.GONE);
         root.addView(infoBar, ip);
 
+        // Что идёт сейчас: белая полупрозрачная надпись справа внизу, не мешает смотреть
+        onAir = text(isTv ? 17 : 14, 0x8CFFFFFF, true);
+        onAir.setSingleLine(false);
+        onAir.setMaxLines(2);
+        onAir.setEllipsize(TextUtils.TruncateAt.END);
+        onAir.setGravity(Gravity.END);
+        onAir.setShadowLayer(dp(2), 0, dp(1), 0x99000000);
+        onAir.setMaxWidth(getResources().getDisplayMetrics().widthPixels * 2 / 5);
+        onAir.setVisibility(View.GONE);
+        FrameLayout.LayoutParams ol = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END);
+        ol.setMargins(0, 0, dp(isTv ? 44 : 28), dp(isTv ? 60 : 40));
+        root.addView(onAir, ol);
+
         // Колесо источников — справа по центру, появляется только вместе с меню
         wheelBox = new LinearLayout(this);
         wheelBox.setOrientation(LinearLayout.VERTICAL);
@@ -1182,8 +1204,8 @@ public class MainActivity extends Activity {
         panel.addView(list, new LinearLayout.LayoutParams(-1, 0, 1f));
         panel.addView(botCard());
         TextView hint = text(12, MUTED, false);
-        hint.setText((isTv ? "▲▼◄► каналы  ·  OK меню  ·  ► источники  ·  удерживай OK — ★ и 🔔"
-                : "Свайп — каналы  ·  нажатие — меню  ·  удерживай канал — ★ и 🔔")
+        hint.setText((isTv ? "▲▼◄► каналы  ·  OK меню  ·  ► источники  ·  удерживай OK — программа, ★ и 🔔"
+                : "Свайп — каналы  ·  нажатие — меню  ·  удерживай канал — программа, ★ и 🔔")
                 + "  ·  версия " + BuildConfig.VERSION_NAME);
         hint.setPadding(dp(8), dp(8), 0, 0);
         panel.addView(hint);
@@ -1256,6 +1278,7 @@ public class MainActivity extends Activity {
         hideInfo();
         adapter.notifyDataSetChanged(); // свежие названия передач
         panel.setVisibility(View.VISIBLE);
+        updateOnAir();
         panel.setAlpha(0f);
         panel.animate().alpha(1f).setDuration(150).start();
         wheelFocus = false;
@@ -1279,6 +1302,7 @@ public class MainActivity extends Activity {
         wheelFocus = false;
         panel.setVisibility(View.GONE);
         wheelBox.setVisibility(View.GONE);
+        updateOnAir();
         playerView.requestFocus();
     }
 
@@ -1288,6 +1312,7 @@ public class MainActivity extends Activity {
     private final Runnable hideInfoRun = this::hideInfo;
     private void hideInfo() {
         infoBar.setVisibility(View.GONE);
+        updateOnAir();
     }
 
     /** ms = 0 — держать, пока не придёт новое событие. */
@@ -1295,6 +1320,7 @@ public class MainActivity extends Activity {
         if (!splashDone || panel.getVisibility() == View.VISIBLE) return;
         if (pendingZap < 0 && current >= 0) fillInfo(current);
         infoBar.setVisibility(View.VISIBLE);
+        updateOnAir();
         ui.removeCallbacks(hideInfoRun);
         if (ms > 0) ui.postDelayed(hideInfoRun, ms);
     }
@@ -1305,17 +1331,19 @@ public class MainActivity extends Activity {
         infoBadge.removeAllViews();
         infoBadge.addView(badge(ch, 15), new FrameLayout.LayoutParams(-1, -1));
         long now = now();
-        int i = progIndex(ch.name, now);
+        int i = progIndex(ch, now);
         long[][] t = epgTimes.get(ch.name);
         String[] titles = epgTitles.get(ch.name);
         if (i >= 0) {
-            infoNow.setText(hhmm.format(new Date(t[i][0] * 1000)) + "  " + titles[i]);
+            long sh = shift(ch);
+            now += sh; // время по сетке этого источника; на экран выводим уже местное
+            infoNow.setText(hhmm.format(new Date((t[i][0] - sh) * 1000)) + "  " + titles[i]);
             infoNow.setVisibility(View.VISIBLE);
             long len = Math.max(1, t[i][1] - t[i][0]);
             infoProgress.setProgress((int) Math.min(1000, (now - t[i][0]) * 1000 / len));
             infoProgress.setVisibility(View.VISIBLE);
             if (i + 1 < t.length) {
-                infoNext.setText("Далее " + hhmm.format(new Date(t[i + 1][0] * 1000)) + "  " + titles[i + 1]);
+                infoNext.setText("Далее " + hhmm.format(new Date((t[i + 1][0] - sh) * 1000)) + "  " + titles[i + 1]);
                 infoNext.setVisibility(View.VISIBLE);
             } else infoNext.setVisibility(View.GONE);
         } else {
@@ -1490,7 +1518,7 @@ public class MainActivity extends Activity {
             boolean isCur = ci == current;
             name.setTextColor(isCur ? ACCENT : Color.WHITE);
             name.setTypeface(isCur ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-            int i = progIndex(ch.name, now());
+            int i = progIndex(ch, now());
             if (i >= 0) { prog.setText(epgTitles.get(ch.name)[i] + (hasReminder(ch.name) ? "  🔔" : "")); prog.setVisibility(View.VISIBLE); }
             else prog.setVisibility(View.GONE);
             r.getChildAt(2).setVisibility(isCur && played ? View.VISIBLE : View.INVISIBLE);
@@ -1551,47 +1579,117 @@ public class MainActivity extends Activity {
             fav.setText(favorites.contains(ch.name) ? "★  Убрать из избранного" : "☆  Добавить в избранное");
         });
         box.addView(fav);
-        long[][] t = epgTimes.get(ch.name);
-        String[] titles = epgTitles.get(ch.name);
-        long now = now();
-        int shown = 0;
-        if (t != null) {
-            TextView h = text(13, MUTED, false);
-            h.setText("НАПОМНИТЬ ЗА 5 МИНУТ");
-            h.setPadding(dp(16), dp(14), 0, dp(4));
-            box.addView(h);
-            for (int i = 0; i < t.length && shown < 7; i++) {
-                if (t[i][0] <= now + Reminders.BEFORE_SEC) continue; // уже идёт или вот-вот начнётся
-                final long start = t[i][0];
-                final String pt = titles[i];
-                final TextView row = sheetButton("");
-                final Runnable upd = () -> row.setText((Reminders.has(this, ch.name, start) ? "🔔  " : "      ")
-                        + hhmm.format(new Date(start * 1000)) + "   " + pt);
-                upd.run();
-                row.setOnClickListener(v -> {
-                    boolean on = Reminders.toggle(this, ch.name, start, pt);
-                    if (on) askNotifications();
-                    upd.run();
-                    adapter.notifyDataSetChanged();
-                });
-                box.addView(row);
-                shown++;
-            }
+        // Программа: вчера / сегодня / завтра. Нажатие на будущую передачу — напоминание за 5 минут.
+        final GuideAdapter guide = new GuideAdapter(ch);
+        final ListView gl = new ListView(this);
+        gl.setDivider(new ColorDrawable(Color.TRANSPARENT));
+        gl.setSelector(selector());
+        gl.setVerticalScrollBarEnabled(false);
+        gl.setCacheColorHint(Color.TRANSPARENT);
+        gl.setAdapter(guide);
+        gl.setOnItemClickListener((p, v, position, id) -> guide.toggle(position));
+        LinearLayout days = new LinearLayout(this);
+        days.setPadding(0, dp(4), 0, dp(4));
+        final TextView[] tabs = new TextView[3];
+        final String[] names = {"Вчера", "Сегодня", "Завтра"};
+        for (int i = 0; i < 3; i++) {
+            final int day = i - 1;
+            tabs[i] = sheetButton(names[i]);
+            tabs[i].setGravity(Gravity.CENTER);
+            tabs[i].setOnClickListener(v -> {
+                for (int k = 0; k < 3; k++) tabs[k].setTextColor(k - 1 == day ? ACCENT : Color.WHITE);
+                guide.show(day);
+                gl.setSelection(guide.start());
+            });
+            days.addView(tabs[i], new LinearLayout.LayoutParams(0, -2, 1f));
         }
-        if (shown == 0) {
-            TextView none = text(14, MUTED, false);
-            none.setText("Программы передач для этого канала пока нет");
-            none.setPadding(dp(16), dp(12), 0, dp(4));
-            box.addView(none);
-        }
-        sheet = new FrameLayout(this);
+        box.addView(days);
+        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+        box.addView(gl, new LinearLayout.LayoutParams(-1, Math.max(dp(120), Math.min(dp(340), dm.heightPixels - dp(210)))));
+        tabs[1].performClick();
+        final FrameLayout mine = new FrameLayout(this);
+        loadDays(() -> { if (sheet == mine) { guide.show(guide.day); gl.setSelection(guide.start()); } });
+        sheet = mine;
         sheet.setBackgroundColor(0x80000000);
         sheet.setOnClickListener(v -> hideSheet());
         box.setClickable(true);
-        FrameLayout.LayoutParams bl = new FrameLayout.LayoutParams(dp(520), -2, Gravity.CENTER);
+        FrameLayout.LayoutParams bl = new FrameLayout.LayoutParams(Math.min(dp(560), dm.widthPixels - dp(24)), -2, Gravity.CENTER);
         sheet.addView(box, bl);
         root.addView(sheet, new FrameLayout.LayoutParams(-1, -1));
         fav.requestFocus();
+    }
+
+    /** Передачи канала за один день, по времени источника, который сейчас играет. */
+    private class GuideAdapter extends BaseAdapter {
+        final Channels.Channel ch;
+        final List<Integer> rows = new ArrayList<>();
+        long[][] t;
+        String[] titles;
+        Long sh;
+        int day;
+
+        GuideAdapter(Channels.Channel ch) { this.ch = ch; }
+
+        void show(int d) {
+            day = d;
+            rows.clear();
+            boolean full = dayTimes != null && dayTimes.containsKey(ch.name);
+            t = full ? dayTimes.get(ch.name) : epgTimes.get(ch.name);
+            titles = full ? dayTitles.get(ch.name) : epgTitles.get(ch.name);
+            sh = shift(ch);
+            java.util.Calendar c = java.util.Calendar.getInstance();
+            c.setTimeInMillis(now() * 1000);
+            c.set(java.util.Calendar.HOUR_OF_DAY, 0); c.set(java.util.Calendar.MINUTE, 0);
+            c.set(java.util.Calendar.SECOND, 0); c.set(java.util.Calendar.MILLISECOND, 0);
+            c.add(java.util.Calendar.DAY_OF_MONTH, d);
+            long from = c.getTimeInMillis() / 1000;
+            c.add(java.util.Calendar.DAY_OF_MONTH, 1);
+            long to = c.getTimeInMillis() / 1000;
+            if (t != null && sh != null) for (int i = 0; i < t.length; i++) {
+                long a = t[i][0] - sh, b = t[i][1] - sh;
+                if (a < to && (d == 0 ? b > from : a >= from)) rows.add(i);
+            }
+            notifyDataSetChanged();
+        }
+
+        /** С какой строки показывать: сегодня — с текущей передачи. */
+        int start() {
+            if (day != 0 || sh == null) return 0;
+            for (int p = 0; p < rows.size(); p++) if (t[rows.get(p)][1] - sh > now()) return p;
+            return 0;
+        }
+
+        void toggle(int p) {
+            if (rows.isEmpty()) return;
+            int i = rows.get(p);
+            long start = t[i][0] - sh;
+            if (start <= now() + Reminders.BEFORE_SEC) return; // уже идёт, прошла или вот-вот начнётся
+            if (Reminders.toggle(MainActivity.this, ch.name, start, titles[i])) askNotifications();
+            notifyDataSetChanged();
+            adapter.notifyDataSetChanged();
+        }
+
+        @Override public int getCount() { return Math.max(1, rows.size()); }
+        @Override public Object getItem(int p) { return p; }
+        @Override public long getItemId(int p) { return p; }
+
+        @Override
+        public View getView(int p, View convert, ViewGroup parent) {
+            TextView v = convert instanceof TextView ? (TextView) convert : text(17, Color.WHITE, false);
+            v.setPadding(dp(16), dp(9), dp(16), dp(9));
+            if (rows.isEmpty()) {
+                v.setTextColor(MUTED);
+                v.setText(t != null && sh == null ? "У этого источника своя сетка передач — точной программы для него нет" : "На этот день программы нет");
+                return v;
+            }
+            int i = rows.get(p);
+            long a = t[i][0] - sh, b = t[i][1] - sh, now = now();
+            boolean cur = a <= now && now < b;
+            v.setTextColor(cur ? ACCENT : b <= now ? MUTED : Color.WHITE);
+            v.setText(hhmm.format(new Date(a * 1000)) + "   " + titles[i]
+                    + (a > now && Reminders.has(MainActivity.this, ch.name, a) ? "  🔔" : ""));
+            return v;
+        }
     }
 
     private void hideSheet() {
@@ -1612,6 +1710,7 @@ public class MainActivity extends Activity {
             a.fillInfo(ci);
             a.setStatus("🔔 Через 5 минут: " + title + (a.isTv ? " · OK — смотреть" : " · нажми — смотреть"), Color.WHITE, false);
             a.infoBar.setVisibility(View.VISIBLE);
+            a.updateOnAir();
             a.ui.removeCallbacks(a.hideInfoRun);
             a.ui.removeCallbacks(a.clearReminder);
             a.ui.postDelayed(a.clearReminder, 20000);
@@ -1638,32 +1737,88 @@ public class MainActivity extends Activity {
 
     private long now() { return (System.currentTimeMillis() + clockFix) / 1000; }
 
-    private int progIndex(String name, long now) {
-        long[][] t = epgTimes.get(name);
-        if (t == null) return -1;
+    /** Сдвиг эфира того источника, который играет (или включится). null — расписание источника неизвестно. */
+    private Long shift(Channels.Channel ch) {
+        int si = current >= 0 && current < channels.size() && channels.get(current) == ch ? currentSrc : prefs.getInt("src:" + ch.name, 0);
+        if (si < 0 || si >= ch.shifts.size()) si = 0;
+        return ch.shifts.isEmpty() ? null : ch.shifts.get(si);
+    }
+
+    private int progIndex(Channels.Channel ch, long now) {
+        long[][] t = epgTimes.get(ch.name);
+        Long sh = shift(ch);
+        if (t == null || sh == null) return -1;
+        now += sh;
         for (int i = 0; i < t.length; i++) if (t[i][0] <= now && now < t[i][1]) return i;
         return -1;
     }
 
+    /** Надпись «что идёт» — только когда источник реально показывает и его расписание известно. */
+    private void updateOnAir() {
+        if (onAir == null) return;
+        int i = -1;
+        if (played && splashDone && !inPip && current >= 0 && current < channels.size()
+                && panel.getVisibility() != View.VISIBLE && infoBar.getVisibility() != View.VISIBLE) i = progIndex(channels.get(current), now());
+        if (i < 0) { onAir.setVisibility(View.GONE); return; }
+        String s = epgTitles.get(channels.get(current).name)[i];
+        if (!s.contentEquals(onAir.getText())) onAir.setText(s);
+        onAir.setVisibility(View.VISIBLE);
+    }
+
+    private final Runnable onAirTimer = new Runnable() {
+        @Override public void run() {
+            updateOnAir();
+            ui.postDelayed(this, 30000);
+        }
+    };
+
+    /** «Название.» → Название */
+    private static String clean(String t) {
+        if (t.length() > 2 && t.startsWith("«") && t.endsWith("»") && t.indexOf('«', 1) < 0 && t.indexOf('»') == t.length() - 1) {
+            t = t.substring(1, t.length() - 1);
+            if (t.endsWith(".")) t = t.substring(0, t.length() - 1);
+        }
+        return t;
+    }
+
+    private static void parseEpg(String json, Map<String, long[][]> times, Map<String, String[]> titles) throws org.json.JSONException {
+        JSONObject ch = new JSONObject(json).getJSONObject("ch");
+        for (Iterator<String> it = ch.keys(); it.hasNext(); ) {
+            String name = it.next();
+            JSONArray arr = ch.getJSONArray(name);
+            long[][] t = new long[arr.length()][2];
+            String[] s = new String[arr.length()];
+            for (int i = 0; i < arr.length(); i++) {
+                JSONArray p = arr.getJSONArray(i);
+                t[i][0] = p.getLong(0); t[i][1] = p.getLong(1); s[i] = clean(p.getString(2));
+            }
+            times.put(name, t); titles.put(name, s);
+        }
+    }
+
     private void applyEpg(String json) {
         try {
-            JSONObject ch = new JSONObject(json).getJSONObject("ch");
             Map<String, long[][]> times = new HashMap<>();
             Map<String, String[]> titles = new HashMap<>();
-            for (Iterator<String> it = ch.keys(); it.hasNext(); ) {
-                String name = it.next();
-                JSONArray arr = ch.getJSONArray(name);
-                long[][] t = new long[arr.length()][2];
-                String[] s = new String[arr.length()];
-                for (int i = 0; i < arr.length(); i++) {
-                    JSONArray p = arr.getJSONArray(i);
-                    t[i][0] = p.getLong(0); t[i][1] = p.getLong(1); s[i] = p.getString(2);
-                }
-                times.put(name, t); titles.put(name, s);
-            }
+            parseEpg(json, times, titles);
             epgTimes = times; epgTitles = titles;
             adapter.notifyDataSetChanged();
+            updateOnAir();
         } catch (Exception ignored) {}
+    }
+
+    /** Программа на три дня: качаем при первом открытии и обновляем раз в час. then — на главном потоке. */
+    private void loadDays(Runnable then) {
+        if (dayTimes != null && System.currentTimeMillis() - dayAt < 60 * 60 * 1000L) return;
+        pool.execute(() -> {
+            String json = fetchText(EPG3, false);
+            if (json == null) json = fetchText(PROXY + Channels.encode(EPG3), false);
+            if (json == null) return;
+            final Map<String, long[][]> times = new HashMap<>();
+            final Map<String, String[]> titles = new HashMap<>();
+            try { parseEpg(json, times, titles); } catch (Exception e) { return; }
+            ui.post(() -> { dayTimes = times; dayTitles = titles; dayAt = System.currentTimeMillis(); then.run(); });
+        });
     }
 
     // Программа обновляется раз в 3 часа (на сервере) — тянем её при запуске и потом раз в час

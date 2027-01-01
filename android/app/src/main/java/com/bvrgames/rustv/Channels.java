@@ -21,6 +21,8 @@ public final class Channels {
         public final List<String> sources = new ArrayList<>();
         public int logoRow = -1;
         public boolean logoDark;
+        /** Сдвиг эфира источника в секундах относительно московской программы; null — сетка неизвестна, программу не показываем. */
+        public final List<Long> shifts = new ArrayList<>();
         public boolean viaProxy(int i) { return proxy != null && sources.get(i).startsWith(proxy); }
         String proxy;
     }
@@ -31,6 +33,7 @@ public final class Channels {
     private static final Pattern ITEM = Pattern.compile(
             "(\\w+)\\s*\\(\\s*\"([^\"]*)\"\\s*(?:,\\s*\"([^\"]*)\"\\s*)?\\)|\"([^\"]*)\"|'([^']*)'");
     private static final Pattern LOGO = Pattern.compile("\"([^\"]+)\"\\s*:\\s*\\[\\s*(\\d+)\\s*,\\s*(\\d+)\\s*\\]");
+    private static final Pattern SHIFT = Pattern.compile("\"([^\"]+)\"\\s*:\\s*(-?\\d+(?:\\.\\d+)?)");
     private static final Pattern IP_HOST = Pattern.compile("^https?://\\d{1,3}(\\.\\d{1,3}){3}(:\\d+)?/");
     private static final Pattern HEX =Pattern.compile("#([0-9a-fA-F]{6}|[0-9a-fA-F]{3})\\b");
 
@@ -62,6 +65,18 @@ public final class Channels {
             }
         }
 
+        // Сдвиги эфира по источникам (EPG_SHIFT в index.html); в старой версии страницы их нет — тогда всё по Москве
+        Map<String, Long> shifts = null;
+        int ss = html.indexOf("const EPG_SHIFT");
+        if (ss >= 0) {
+            int sb = html.indexOf('{', ss), se = sb < 0 ? -1 : matching(html, sb, '{', '}');
+            if (se > 0) {
+                shifts = new java.util.LinkedHashMap<>();
+                Matcher m = SHIFT.matcher(html.substring(sb, se + 1));
+                while (m.find()) shifts.put(m.group(1), Math.round(Double.parseDouble(m.group(2)) * 3600));
+            }
+        }
+
         int i = 0;
         while (true) {
             int ob = nextOutsideString(block, i, '{');
@@ -72,11 +87,20 @@ public final class Channels {
             if (ch != null) {
                 int[] lg = logos.get(ch.name);
                 if (lg != null) { ch.logoRow = lg[0]; ch.logoDark = lg[1] != 0; }
+                for (String u : ch.sources) ch.shifts.add(shiftOf(u, shifts));
                 out.add(ch);
             }
             i = oe + 1;
         }
         return out;
+    }
+
+    private static Long shiftOf(String url, Map<String, Long> shifts) {
+        if (shifts == null) return 0L;
+        String u = url;
+        try { u = java.net.URLDecoder.decode(url, "UTF-8"); } catch (Exception ignored) {}
+        for (Map.Entry<String, Long> e : shifts.entrySet()) if (u.contains(e.getKey())) return e.getValue();
+        return null;
     }
 
     private static Channel parseObject(String obj, String proxy, Map<String, String> helpers) {
